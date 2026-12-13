@@ -19,6 +19,15 @@ import pytesseract
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Point pytesseract at the Tesseract program if it is not on PATH.
+# Set TESSERACT_CMD to override; on Windows the default install folder is tried.
+_TESS = os.environ.get("TESSERACT_CMD")
+if not _TESS and os.name == "nt":
+    _default = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+    _TESS = _default if os.path.exists(_default) else None
+if _TESS:
+    pytesseract.pytesseract.tesseract_cmd = _TESS
 CDT = set(open(os.path.join(HERE, "data", "cdt_codes.txt")).read().split())
 PHOTO_EXTREME_MAX = 0.93  # below this share of near-black/near-white pixels = photo
 QUADRANT_AREAS = {"10", "20", "30", "40"}
