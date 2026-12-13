@@ -76,28 +76,27 @@ st.title("Dental Claim Capture")
 st.caption("Step 1: upload documents, check the extracted values, save the record. "
            "Use synthetic or de-identified data only.")
 
-with st.sidebar:
-    st.header("Before you start")
-    reviewer = st.text_input("Your name (written to the audit log) *").strip()
-    synthetic_ok = st.checkbox("These files contain only synthetic or de-identified data")
-    st.caption("Saving needs your name. Processing needs the confirmation above.")
 
 tab_new, tab_saved, tab_audit = st.tabs(["New intake", "Saved intakes", "Audit log"])
 
 # ---------- New intake ----------
 with tab_new:
+    reviewer = st.text_input("Your name (written to the audit log) *", key="reviewer").strip()
+    synthetic_ok = st.checkbox("These files contain only synthetic or de-identified data",
+                               key="synthetic_ok")
+
+    st.subheader("1. Upload documents (optional)")
     files = st.file_uploader("Bills, reports or prescriptions (PDF, PNG, JPG)",
                              type=["pdf", "png", "jpg", "jpeg"], accept_multiple_files=True)
-    can_process = bool(files and synthetic_ok)
-    if st.button("Read documents", disabled=not can_process, type="primary"):
+    if st.button("Read documents", disabled=not (files and synthetic_ok)):
         with st.spinner("Reading documents. Scanned pages can take a while..."):
             st.session_state["results"] = [pipeline.process(f.name, f.getvalue()) for f in files]
+    if not (files and synthetic_ok):
+        st.caption("To read a document, upload it and tick the synthetic-data box. "
+                   "You can also type the details in below without any upload.")
 
-    results = st.session_state.get("results")
-    if not results:
-        st.info("Upload files and confirm the data is synthetic in the sidebar, then click Read documents.")
-    else:
-        sig = signature(results)
+    results = st.session_state.get("results") or []
+    if results:
         st.subheader("What was read")
         st.dataframe(pd.DataFrame([{
             "file": r["source"], "route": r["route"], "pages": r["pages"],
@@ -108,62 +107,72 @@ with tab_new:
             for w in r["warnings"]:
                 st.warning(f"{r['source']}: {w}")
 
-        header = merge_headers(results)
-        st.subheader("Check and correct")
-        c1, c2, c3 = st.columns(3)
-        name = c1.text_input("Full name (Last, First) *", header.get("name", ""), key=f"{sig}_name")
-        dob = c2.text_input("Date of birth (YYYY-MM-DD) *", header.get("dob", ""), key=f"{sig}_dob")
-        sex_default = header.get("sex", "")
-        sex = c3.selectbox("Sex", SEX_OPTIONS,
-                           index=SEX_OPTIONS.index(sex_default) if sex_default in SEX_OPTIONS else 0,
-                           key=f"{sig}_sex")
-        c4, c5, c6 = st.columns(3)
-        patient_id = c4.text_input("Patient ID", header.get("patient_id", ""), key=f"{sig}_pid")
-        phone = c5.text_input("Phone", header.get("phone", ""), key=f"{sig}_phone")
-        address = c6.text_input("Address", header.get("address", ""), key=f"{sig}_addr")
-        c7, c8, c9 = st.columns(3)
-        insurer = c7.text_input("Insurance payer *", header.get("insurer", ""), key=f"{sig}_ins")
-        member_id = c8.text_input("Member ID *", header.get("member_id", ""), key=f"{sig}_mid")
-        group = c9.text_input("Group number", header.get("group_number", ""), key=f"{sig}_grp")
-        c10, c11 = st.columns(2)
-        dentist = c10.text_input("Treating dentist", header.get("dentist", ""), key=f"{sig}_den")
-        dos = c11.text_input("Date of service (YYYY-MM-DD) *", header.get("dos", ""), key=f"{sig}_dos")
+    header = merge_headers(results)
+    sig = signature(results) if results else "manual"
 
-        st.markdown("**Procedure lines** (add or correct rows; codes must be valid CDT codes)")
-        lines_df = pd.DataFrame(merge_lines(results), columns=[
-            "date", "code", "area", "tooth", "surface", "description", "fee"])
-        edited = st.data_editor(lines_df, num_rows="dynamic", hide_index=True, key=f"{sig}_lines")
+    st.subheader("2. Patient and service details")
+    st.caption("Values from the document appear here. Correct them, or type them in by hand.")
+    c1, c2, c3 = st.columns(3)
+    name = c1.text_input("Full name (Last, First) *", header.get("name", ""), key=f"{sig}_name")
+    dob = c2.text_input("Date of birth (YYYY-MM-DD) *", header.get("dob", ""), key=f"{sig}_dob")
+    sex_default = header.get("sex", "")
+    sex = c3.selectbox("Sex", SEX_OPTIONS,
+                       index=SEX_OPTIONS.index(sex_default) if sex_default in SEX_OPTIONS else 0,
+                       key=f"{sig}_sex")
+    c4, c5, c6 = st.columns(3)
+    patient_id = c4.text_input("Patient ID", header.get("patient_id", ""), key=f"{sig}_pid")
+    phone = c5.text_input("Phone", header.get("phone", ""), key=f"{sig}_phone")
+    address = c6.text_input("Address", header.get("address", ""), key=f"{sig}_addr")
+    c7, c8, c9 = st.columns(3)
+    insurer = c7.text_input("Insurance payer *", header.get("insurer", ""), key=f"{sig}_ins")
+    member_id = c8.text_input("Member ID *", header.get("member_id", ""), key=f"{sig}_mid")
+    group = c9.text_input("Group number", header.get("group_number", ""), key=f"{sig}_grp")
+    c10, c11 = st.columns(2)
+    dentist = c10.text_input("Treating dentist", header.get("dentist", ""), key=f"{sig}_den")
+    dos = c11.text_input("Date of service (YYYY-MM-DD) *", header.get("dos", ""), key=f"{sig}_dos")
 
-        values = {"name": name, "dob": dob, "member_id": member_id, "insurer": insurer, "dos": dos}
-        missing = [label for k, label in REQUIRED.items() if not values[k].strip()]
-        bad_codes = [c for c in edited["code"].dropna().astype(str) if c not in pipeline.CDT]
-        if missing:
-            st.warning("Missing required fields: " + ", ".join(missing))
-        if bad_codes:
-            st.warning("Not valid CDT codes: " + ", ".join(sorted(set(bad_codes))))
+    st.markdown("**3. Procedure lines** (add rows with +; codes must be valid CDT codes)")
+    lines_df = pd.DataFrame(merge_lines(results), columns=[
+        "date", "code", "area", "tooth", "surface", "description", "fee"])
+    edited = st.data_editor(lines_df, num_rows="dynamic", hide_index=True, key=f"{sig}_lines")
 
-        if st.button("Save record", type="primary", disabled=not reviewer):
-            if missing or edited.empty:
-                st.error("Fill the required fields and add at least one procedure line before saving.")
-            elif bad_codes:
-                st.error("Correct the procedure codes before saving.")
-            else:
-                lines = [{k: (None if pd.isna(v) else v) for k, v in row.items()}
-                         for row in edited.to_dict("records")]
-                payload = {
-                    "patient": {"name": name, "date_of_birth": dob, "sex": sex or None,
-                                "patient_id": patient_id or None, "phone": phone or None,
-                                "address": address or None},
-                    "insurance": {"payer": insurer, "member_id": member_id, "group_number": group or None},
-                    "service": {"treating_dentist": dentist or None, "date_of_service": dos,
-                                "cdt_codes": sorted({str(l["code"]) for l in lines if l.get("code")})},
-                    "line_items": lines,
-                    "documents": [{"file": r["source"], "route": r["route"], "sha256": r["sha256"],
-                                   "pages": r["pages"]} for r in results],
-                    "reviewer": reviewer,
-                }
-                intake_id = storage.save_intake(payload, actor=reviewer)
-                st.success(f"Saved as {intake_id}. It appears under Saved intakes.")
+    values = {"name": name, "dob": dob, "member_id": member_id, "insurer": insurer, "dos": dos}
+    missing = [label for k, label in REQUIRED.items() if not values[k].strip()]
+    bad_codes = [str(c) for c in edited["code"].dropna() if str(c) not in pipeline.CDT]
+    if missing:
+        st.warning("Missing required fields: " + ", ".join(missing))
+    if bad_codes:
+        st.warning("Not valid CDT codes: " + ", ".join(sorted(set(bad_codes))))
+
+    st.subheader("4. Save")
+    if not reviewer:
+        st.info("Enter your name at the top of this page to enable saving.")
+    if st.button("Save record", type="primary", disabled=not reviewer):
+        if missing or edited.dropna(how="all").empty:
+            st.error("Fill the required fields and add at least one procedure line before saving.")
+        elif bad_codes:
+            st.error("Correct the procedure codes before saving.")
+        else:
+            lines = []
+            for row in edited.dropna(how="all").to_dict("records"):
+                clean = {k: (None if pd.isna(v) else v) for k, v in row.items()}
+                if clean.get("fee") is not None:
+                    clean["fee"] = float(clean["fee"])
+                lines.append(clean)
+            payload = {
+                "patient": {"name": name, "date_of_birth": dob, "sex": sex or None,
+                            "patient_id": patient_id or None, "phone": phone or None,
+                            "address": address or None},
+                "insurance": {"payer": insurer, "member_id": member_id, "group_number": group or None},
+                "service": {"treating_dentist": dentist or None, "date_of_service": dos,
+                            "cdt_codes": sorted({str(l["code"]) for l in lines if l.get("code")})},
+                "line_items": lines,
+                "documents": [{"file": r["source"], "route": r["route"], "sha256": r["sha256"],
+                               "pages": r["pages"]} for r in results],
+                "reviewer": reviewer,
+            }
+            intake_id = storage.save_intake(payload, actor=reviewer)
+            st.success(f"Saved as {intake_id}. It appears under Saved intakes.")
 
 # ---------- Saved intakes ----------
 with tab_saved:
